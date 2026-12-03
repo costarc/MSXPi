@@ -33,7 +33,7 @@ The book covers:
 * Testing on real hardware and in openMSX
 * Engineering lessons learned during development
 
-### 👉 [Get the book on Amazon](https://link.amazon/B0eOuqOcq)
+### 👉 [Get the book on Amazon](https://www.amazon.co.uk/dp/B0HNHWP15C?tag=costarc02-21)
 
 <sub>As an Amazon Associate, the author earns from qualifying purchases. Buying through this link
 supports the MSXPi project at no extra cost to you.</sub>
