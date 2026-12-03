@@ -38,6 +38,16 @@ The book covers:
 <sub>As an Amazon Associate, the author earns from qualifying purchases. Buying through this link
 supports the MSXPi project at no extra cost to you.</sub>
 
+## 🛒 Where to get the hardware
+
+The board is not sold through a distributor: every MSXPi is built, flashed and
+tested on a real MSX by the author, and sold direct.
+
+**[MSXPi v1.3 board — store.retro-cpu.co.uk](https://store.retro-cpu.co.uk/product.php?p=msxpi)**
+
+The storefront also carries both books. The design files, the CPLD and the
+server stay here, in this repository.
+
 > [!CAUTION]
 > **Version 1.7.0 breaks compatibility with every earlier MSXPi ROM.**
 > **Every MSXPi EEPROM must be rewritten with the 1.7.0 ROM** (`software/target/msxpi32k.rom`, written with
