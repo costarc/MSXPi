@@ -45,8 +45,8 @@ tested on a real MSX by the author, and sold direct.
 
 **[MSXPi v1.3 board — store.retro-cpu.co.uk](https://store.retro-cpu.co.uk/product.php?p=msxpi)**
 
-The storefront also carries both books. The design files, the CPLD and the
-server stay here, in this repository.
+Both the board and the book above are sold in that shop; the design files, the
+CPLD and the server stay here, in this repository.
 
 > [!CAUTION]
 > **Version 1.7.0 breaks compatibility with every earlier MSXPi ROM.**
