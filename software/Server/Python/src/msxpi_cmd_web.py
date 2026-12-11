@@ -209,7 +209,8 @@ def pchess(parms: Optional[str] = None) -> CommandResult:
 def poker(parms: Optional[str] = None) -> CommandResult:
     """PPOKER's commands (documents/POKER-TOURNAMENT.md): the reply is a fixed
     256-byte packet.  `poker host ROOM` also serves the table to the other
-    players' MSXPis on POKERLISTEN:POKERPORT."""
+    players' MSXPis on POKERLISTEN:POKERPORT; `poker lobby` lists the tables
+    announced in #msxpi with PKR1."""
     try:
         from msxpi_poker import error_packet, handle_command, room_config, start_relay
     except ImportError as exc:
@@ -236,6 +237,12 @@ def poker(parms: Optional[str] = None) -> CommandResult:
             "POKERDROP",
             "POKERGRACE",
             "POKERHANDDELAY",
+            "IRCADDR",
+            "PCHESSIRCPORT",
+            "IRCNICK",
+            "IRCTLS",
+            "IRCACCOUNT",
+            "IRCPASSWORD",
         )
     }
     if args and args[0] == "nick" and len(args) == 2:

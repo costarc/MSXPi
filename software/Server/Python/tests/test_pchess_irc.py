@@ -113,6 +113,18 @@ class Transport(unittest.TestCase):
         self.assertTrue(client.chat.empty())
         self.assertEqual(client.messages.get_nowait(),('bob','actual','PCH1 SEEK'))
 
+    def test_poker_lobby_lines_are_not_chat(self):
+        client=self.client([b':server 001 actual :Welcome\r\n:actual!u@h JOIN :#msxpi\r\n'
+            b':host!u@h PRIVMSG #msxpi :PKR1 TABLE club1 irc 7/9 1500 20\r\n'
+            b':host!u@h PRIVMSG #msxpi :hello all\r\n'])
+        client.reader()
+        # The announcement is lobby traffic (messages), not a chat row; the
+        # PChess peer ignores it and the next line is normal chat.
+        self.assertEqual(client.chat.get_nowait(),('host','#msxpi','hello all'))
+        self.assertTrue(client.chat.empty())
+        client.peer.receive(*client.messages.get_nowait())
+        self.assertEqual(client.peer.take_chat(),([],0))
+
     def test_chat_flood_is_bounded_and_does_not_touch_the_move_queue(self):
         lines=b''.join(b':bob!u@h PRIVMSG #msxpi :spam %d\r\n' % n for n in range(300))
         client=self.client([b':server 001 actual :Welcome\r\n:actual!u@h JOIN :#msxpi\r\n'+lines+
