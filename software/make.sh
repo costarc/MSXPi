@@ -40,13 +40,16 @@ fusion="${FUSION_C:-$here/../../../MSX/MSX-C/WorkingFolder/fusion-c}"
 fusion="$(cd "$fusion" && pwd)"
 for tool in sdcc sdar sdasz80 objcopy; do command -v "$tool" >/dev/null || { echo "$tool not found" >&2; exit 1; }; done
 sdcc --version | grep -q ' 4\.6\.0 ' || { echo "SDCC 4.6.0 is required (set SDCC_BIN)" >&2; exit 1; }
+# Extra flags, as make.bat's EXTRAFLAGS: TIMING=1 adds the oval bench.
+extra="${EXTRAFLAGS:-}"
+[[ -z "${TIMING:-}" ]] || extra="$extra -DOVAL_TIMING"
 scratch="$(mktemp -d "$out/.${prog}-build.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 
 python3 "$here/tools/build_fusion46.py" "$scratch" --fusion-c "$fusion"
 sdcc -mz80 -c "$here/C-common/lib/msxpi-bios.c" -o "$scratch/msxpi-bios.rel"
 sdar -rc "$scratch/msxpi-bios.lib" "$scratch/msxpi-bios.rel"
-sdcc -mz80 --code-loc 0x106 --data-loc 0x0     --disable-warning 196 --no-std-crt0 --opt-code-size     fusion46.lib msxpi-bios.lib -L "$scratch"     "$fusion/include/crt0_msxdos.rel" "$here/Client/src/$prog.c"     -o "$scratch/$prog.ihx" 2>&1 | tee "$scratch/link.log"
+sdcc -mz80 --code-loc 0x106 --data-loc 0x0     --disable-warning 196 --no-std-crt0 --opt-code-size     fusion46.lib msxpi-bios.lib -L "$scratch"     "$fusion/include/crt0_msxdos.rel"     "$here/Client/src/$prog.c" $extra     -o "$scratch/$prog.ihx" 2>&1 | tee "$scratch/link.log"
 # Permanent link guards, as in make.bat.
 if grep -q 'Conflicting sdcc options' "$scratch/link.log"; then
     echo "ERROR: $prog mixes calling conventions (linker: Conflicting sdcc options)." >&2

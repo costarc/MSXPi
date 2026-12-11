@@ -323,14 +323,6 @@ static uint8_t exchange(const char *cmd) {
 /* ---------------------------------------------------------------- drawing */
 
 #define HEADER_Y 1
-#define SEAT_Y0 10
-#define SEAT_H 24
-#define SEAT_W 64
-#define BOARD_X 26
-#define BOARD_Y 92
-#define MY_X 26
-#define MY_Y 132
-#define PANEL_X 194
 #define ACTION_Y 174
 
 static uint8_t seat_mark[SEAT_MAX];
@@ -347,94 +339,7 @@ static void draw_header(void) {
     text_at(0,HEADER_Y,line);
 }
 
-#ifndef OVAL_TABLE
-/* Seat cells: three columns of three, the same order as the packet.  A gold
- * frame marks my seat, a yellow one the player on the clock. */
-static void draw_seats(void) {
-    uint8_t i,x,y,mark;
-    char one[12],two[14],num[6],bet[6];
-    for(i=0;i<SEAT_MAX;i++) {
-        x=(uint8_t)((i%3)*SEAT_W); y=(uint8_t)(SEAT_Y0+(i/3)*SEAT_H);
-        mark=(uint8_t)((i==g_seat?1:0)|((seats[i].flags&64)?2:0));
-        if(mark!=seat_mark[i]) {
-            if(mark&1) frame(x,y,SEAT_W,SEAT_H,C_GOLD);
-            else if(mark&2) frame(x,y,SEAT_W,SEAT_H,C_YELLOW);
-            else frame(x,y,SEAT_W,SEAT_H,C_FELT2);
-            seat_mark[i]=mark;
-        }
-        if(!(seats[i].flags&1)) {text_at((uint8_t)(x+3),(uint8_t)(y+2),""); text_at((uint8_t)(x+3),(uint8_t)(y+11),""); continue;}
-        one[0]=(char)('1'+i); one[1]=' '; one[2]=0;
-        if(i==g_seat) strcat(one,">");
-        strcat(one,seats[i].nick[0]?seats[i].nick:"?");
-        text_at((uint8_t)(x+3),(uint8_t)(y+2),one);
-        if(!seats[i].stack) strcpy(two,"OUT");
-        else {
-            u2s(num,seats[i].stack);
-            strcpy(two,num);
-            if(seats[i].flags&128) strcat(two," DISC");
-            else if(seats[i].flags&8) strcat(two," ALL");
-            else if(seats[i].flags&4) strcat(two," FOLD");
-            else if(!(seats[i].flags&2)) strcat(two," WAIT");
-            else if(seats[i].bet) {u2s(bet,seats[i].bet); strcat(two,"+"); strcat(two,bet);}
-        }
-        text_at((uint8_t)(x+3),(uint8_t)(y+11),two);
-    }
-}
 
-static void draw_board(void) {
-    uint8_t i; char line[26],num[6];
-    for(i=0;i<5;i++)
-        if(painted_board[i]!=g_board[i]) {
-            draw_card(g_board[i],(uint8_t)(BOARD_X+i*CARD_CELL),BOARD_Y);
-            painted_board[i]=g_board[i];
-        }
-    strcpy(line,"POT "); u2s(num,g_pot); strcat(line,num);
-    text_at(2,85,line);
-    if(seated && (g_flags&2) && !(g_flags&4)) {
-        if(g_call) {strcpy(line,"CALL "); u2s(num,g_call); strcat(line,num);}
-        else strcpy(line,"CHECK");
-        text_at(120,85,line);
-    } else text_at(120,85,"");
-}
-
-static void draw_mine(void) {
-    uint8_t i;
-    for(i=0;i<2;i++)
-        if(painted_mine[i]!=g_cards[i]) {
-            draw_card(g_cards[i],(uint8_t)(MY_X+i*CARD_CELL),MY_Y);
-            painted_mine[i]=g_cards[i];
-        }
-}
-
-#endif /* !OVAL_TABLE */
-
-#ifndef OVAL_TABLE
-static void draw_panel(void) {
-    char line[12],num[6];
-    if(!seated) {
-        text_at(PANEL_X,12,"NOT SEATED");
-        text_at(PANEL_X,22,"J JOIN");
-        text_at(PANEL_X,31,"H HOST");
-        text_at(PANEL_X,40,"N NICK");
-        text_at(PANEL_X,49,"ESC MENU");
-        return;
-    }
-    strcpy(line,"SEAT "); u2s(num,(uint16_t)(g_seat+1)); strcat(line,num);
-    text_at(PANEL_X,12,line);
-    strcpy(line,"STK "); u2s(num,g_stack); strcat(line,num);
-    text_at(PANEL_X,21,line);
-    strcpy(line,"CALL "); u2s(num,g_call); strcat(line,num);
-    text_at(PANEL_X,30,line);
-    strcpy(line,"MIN "); u2s(num,g_minraise); strcat(line,num);
-    text_at(PANEL_X,39,line);
-    strcpy(line,"POT "); u2s(num,g_pot); strcat(line,num);
-    text_at(PANEL_X,48,line);
-    if(g_flags&1) {strcpy(line,"ACT "); u2s(num,g_timer); strcat(line,num); strcat(line,"S"); text_at(PANEL_X,57,line);}
-    else text_at(PANEL_X,57,"");
-    if(g_over) text_at(PANEL_X,68,"OVER");
-}
-
-#endif /* !OVAL_TABLE */
 
 static const char *action_name(uint8_t row) {
     if(row==0) return "FOLD";
@@ -461,46 +366,42 @@ static void draw_actions(void) {
     text_at(0,(uint8_t)(ACTION_Y+18),line);
 }
 
-#ifndef OVAL_TABLE
-static void draw_mine_label(void) {
-    char line[20],num[6];
-    if(seated) {strcpy(line,"STK "); u2s(num,g_stack); strcat(line,num);}
-    else line[0]=0;
-    text_at(92,(uint8_t)(MY_Y+2),line);
-    text_at(92,(uint8_t)(MY_Y+12),g_hand_name);
-    text_at(92,(uint8_t)(MY_Y+22),g_over?"OVER":"");
-}
-#endif /* !OVAL_TABLE */
 
-#ifdef OVAL_TABLE
-/* ------------------------------------------------------------ oval table */
+/* ---------------------------------------------------------------- table */
 /* PP-OVAL-TABLE: the X68000 Poker Tournament table, whose screen is 768x512,
- * scaled by a third and fitted to 256x212.  Its geometry, for the record:
- * table centre (384,236); rings 334x158, 326x150, 306x130 and 300x124; nine
- * pods of 156x44 at
- *    (384,376) (191,343) (89,260) (124,166) (281,104)
- *    (487,104) (644,166) (679,260) (577,343),
- * clockwise from the bottom one.  A third of those, clamped to the screen
- * edges, are the pods below; the rings become 112x56, 110x54 and 106x50. */
+ * scaled to 256x212.  The table is 152x104 here (x 52..204, y 36..140) so the
+ * nine 50x16 pods fit outside the rail at every seat: the X68k table is 43% of
+ * its screen and the pods 20%, and this keeps that proportion.  The board and
+ * the player's own cards stay the big 26x36 tiles; the outer board cards
+ * overhang the felt onto the rim, as the feasibility note says. */
 #define OVAL_CX 128
 #define OVAL_CY 88
-#define POD_W 52
+#define OVAL_RX 76
+#define OVAL_RY 51
+#define OVAL_RIM 2
+#define OVAL_FELT 5
+#define POD_W 46
 #define POD_H 16
-static const uint8_t pod_x[9]={128, 55, 26, 26, 89,167,227,230,201};
-static const uint8_t pod_y[9]={140,128, 97, 62, 39, 39, 62, 97,128};
+/* Clockwise from mine, which is always the bottom one: two on the top edge,
+ * three down each side.  A pod is centred on these points, outside the rail
+ * (x 47..209, y 32..144): the rim pods used to cut into it. */
+static const uint8_t pod_x[9]={128,233,233,233,170, 86, 23, 23, 23};
+static const uint8_t pod_y[9]={154,134,104, 74, 23, 23, 74,104,134};
 #define OVAL_PANEL_Y 9
 #define OVAL_POT_X 107
 #define OVAL_POT_Y 44
-#define OVAL_BOARD_X 63
+#define OVAL_BOARD_X 59
 #define OVAL_BOARD_Y 54
 #define OVAL_MY_X 102
 #define OVAL_MY_Y 96
-#define OVAL_LABEL_X 36
+#define OVAL_LABEL_Y 164
 
 static uint8_t oval_drawn;
 /* The two lines each pod last drew, so an unchanged pod is left alone:
  * clearing and redrawing all nine every poll costs about 6 ms each. */
 static char pod_line[SEAT_MAX][2][8];
+static char pot_line[16],label_line[20];
+static uint8_t board_drawn,mine_drawn;
 
 /* Integer square root: the half-width of the ellipse on each row needs it and
  * the Z80 has no floating point.  The same walk as ui_x68k.c's isqrt(). */
@@ -515,21 +416,71 @@ static uint16_t isqrt16(uint16_t v) {
     return r;
 }
 
+/* Half-width of the ellipse (rx,ry) on the row dy rows from its centre. */
+static uint8_t oval_half(uint8_t rx,uint8_t ry,int8_t dy) {
+    uint16_t t;
+    if(dy<0) dy=(int8_t)(-dy);
+    if(dy>=(int8_t)ry) return 0;
+    t=(uint16_t)((uint16_t)ry*(uint16_t)ry-(uint16_t)((int16_t)dy*(int16_t)dy));
+    return (uint8_t)(((unsigned long)rx*(unsigned long)isqrt16(t))/(unsigned long)ry);
+}
+
 /* A filled ellipse as one LMMV per row, the way the X68000 fills its rings. */
 static void oval_fill(uint8_t cx,uint8_t cy,uint8_t rx,uint8_t ry,uint8_t colour) {
-    int8_t dy; uint16_t dx,t;
+    int8_t dy; uint8_t dx;
     for(dy=(int8_t)(-ry);dy<=(int8_t)ry;dy++) {
-        t=(uint16_t)((uint16_t)ry*(uint16_t)ry-(uint16_t)((int16_t)dy*(int16_t)dy));
-        dx=(uint16_t)(((unsigned long)rx*(unsigned long)isqrt16(t))/(unsigned long)ry);
+        dx=oval_half(rx,ry,dy);
         solid((int)((int16_t)cx-(int16_t)dx),(int)((int16_t)cy+(int16_t)dy),
               (int)(2*dx+1),1,colour);
     }
 }
 
+/* Repaint the rings over a band of the screen: the rail, the rim and the felt,
+ * clipped to [x,x+w).  Erasing a card over the table has to put back what was
+ * under it - filling with the felt colour would leave a dark patch on the rim
+ * and the 2-px gaps between cards kept a stale green line. */
+static int oval_row;
+static void oval_seg(int a,int b,uint8_t colour) {
+    if(b>a) solid(a,oval_row,b-a,1,colour);
+}
+#define MIN(a,b) ((a)<(b)?(a):(b))
+#define MAX(a,b) ((a)>(b)?(a):(b))
+static void oval_clear(int x,int y,int w,int h) {
+    int r,yy,a,b,lo;
+    uint8_t hf,hr,hd;
+    for(yy=y;yy<y+h;yy++) {
+        oval_row=yy;
+        a=x; b=x+w; lo=(int)OVAL_CX;
+        if(yy<(int)OVAL_CY-(int)OVAL_RY-(int)OVAL_FELT || yy>(int)OVAL_CY+(int)OVAL_RY+(int)OVAL_FELT) {
+            oval_seg(a,b,C_BLACK);
+            continue;
+        }
+        r=yy-(int)OVAL_CY;
+        hd=oval_half((uint8_t)(OVAL_RX+OVAL_FELT),(uint8_t)(OVAL_RY+OVAL_FELT),r);
+        hr=oval_half(OVAL_RX,OVAL_RY,r);
+        hf=oval_half((uint8_t)(OVAL_RX-OVAL_FELT),(uint8_t)(OVAL_RY-OVAL_FELT),r);
+        oval_seg(a,MIN(b,lo-(int)hd),C_BLACK);
+        oval_seg(MAX(a,lo-(int)hd),MIN(b,lo-(int)hr),C_GREY);
+        oval_seg(MAX(a,lo-(int)hr),MIN(b,lo-(int)hf),C_FELT2);
+        oval_seg(MAX(a,lo-(int)hf),MIN(b,lo+(int)hf+1),C_FELT);
+        oval_seg(MAX(a,lo+(int)hf+1),MIN(b,lo+(int)hr+1),C_FELT2);
+        oval_seg(MAX(a,lo+(int)hr+1),MIN(b,lo+(int)hd+1),C_GREY);
+        oval_seg(MAX(a,lo+(int)hd+1),b,C_BLACK);
+    }
+}
+
 static void draw_oval(void) {
-    oval_fill(OVAL_CX,OVAL_CY,112,56,C_GREY);   /* the rail */
-    oval_fill(OVAL_CX,OVAL_CY,110,54,C_FELT2);  /* the rim round the felt */
-    oval_fill(OVAL_CX,OVAL_CY,106,50,C_FELT);   /* the felt */
+    uint8_t i;
+    oval_fill(OVAL_CX,OVAL_CY,(uint8_t)(OVAL_RX+OVAL_FELT),(uint8_t)(OVAL_RY+OVAL_FELT),C_GREY);
+    oval_fill(OVAL_CX,OVAL_CY,OVAL_RX,OVAL_RY,C_FELT2);
+    oval_fill(OVAL_CX,OVAL_CY,(uint8_t)(OVAL_RX-OVAL_FELT),(uint8_t)(OVAL_RY-OVAL_FELT),C_FELT);
+    /* The felt just covered the board, the cards and the labels, so everything
+     * that remembers what is on screen has to forget it. */
+    board_drawn=0; mine_drawn=0;
+    for(i=0;i<5;i++) painted_board[i]=CARD_NONE;
+    for(i=0;i<2;i++) painted_mine[i]=CARD_NONE;
+    memset(pod_line,0,sizeof(pod_line));
+    pot_line[0]=0; label_line[0]=0;
     oval_drawn=1;
 }
 
@@ -555,7 +506,7 @@ static void draw_pods(void) {
             one[0]=(char)('1'+i); one[1]=' '; one[2]=0;
             if(i==g_seat) strcat(one,">");
             strcat(one,seats[i].nick[0]?seats[i].nick:"?");
-            one[7]=0;                   /* the pod is 52 wide: seven characters */
+            one[7]=0;                   /* the pod is 46 wide: seven characters */
             if(!seats[i].stack) strcpy(two,"OUT");
             else {
                 u2s(num,seats[i].stack);
@@ -585,78 +536,91 @@ static void draw_pods(void) {
     }
 }
 
-/* The panel is a 62-pixel column today and the rim pods need that space, so
- * under OVAL_TABLE it becomes one row of text under the header. */
+/* The side pods need the column the grid's panel used, so the panel is one row
+ * of text under the header. */
 static void draw_panel_line(void) {
     char line[44],num[6];
     if(!seated) {text_at(0,OVAL_PANEL_Y,"NOT SEATED  J JOIN  H HOST  N NICK"); return;}
     strcpy(line,"SEAT "); u2s(num,(uint16_t)(g_seat+1)); strcat(line,num);
     strcat(line," STK "); u2s(num,g_stack); strcat(line,num);
-    strcat(line," CALL "); u2s(num,g_call); strcat(line,num);
-    strcat(line," MIN "); u2s(num,g_minraise); strcat(line,num);
+    /* Only 54 pixels are left of the right edge, so OVER goes on this side:
+     * after "POT n Tnn" it ran off the screen, and behind CALL/MIN the pot
+     * text at x=202 overwrote it.  The call and the minimum raise do not
+     * matter once the tournament is over. */
+    if(g_over) strcat(line,"  OVER");
+    else {
+        strcat(line," CALL "); u2s(num,g_call); strcat(line,num);
+        strcat(line," MIN "); u2s(num,g_minraise); strcat(line,num);
+    }
     text_at(0,OVAL_PANEL_Y,line);
     strcpy(line,"POT "); u2s(num,g_pot); strcat(line,num);
-    if(g_flags&1) {strcat(line," T"); u2s(num,g_timer); strcat(line,num);}
-    if(g_over) strcat(line," OVER");
+    if((g_flags&1) && !g_over) {strcat(line," T"); u2s(num,g_timer); strcat(line,num);}
     text_at(202,OVAL_PANEL_Y,line);
 }
 
-static void draw_all_oval(void) {
-    uint8_t i; char line[26],num[6];
+static void draw_all(void) {
+    uint8_t i,count; char line[26],num[6];
     if(!oval_drawn) draw_oval();
     draw_pods();
+    /* The board and my cards sit on the table: clear their band with the rings
+     * (not one colour) so a card that shrinks away leaves no line behind. */
+    count=0;
+    for(i=0;i<5;i++) if(g_board[i]!=CARD_NONE) count=i+1;
+    if(!board_drawn || count<board_drawn) {
+        oval_clear(OVAL_BOARD_X,OVAL_BOARD_Y,5*CARD_CELL,CARD_H);
+        for(i=0;i<5;i++) painted_board[i]=CARD_NONE;
+    }
+    board_drawn=count;
     for(i=0;i<5;i++)
         if(painted_board[i]!=g_board[i]) {
             draw_card(g_board[i],(uint8_t)(OVAL_BOARD_X+i*CARD_CELL),OVAL_BOARD_Y);
             painted_board[i]=g_board[i];
         }
+    count=0;
+    for(i=0;i<2;i++) if(g_cards[i]!=CARD_NONE) count=i+1;
+    if(!mine_drawn || count<mine_drawn) {
+        oval_clear(OVAL_MY_X,OVAL_MY_Y,2*CARD_CELL,CARD_H);
+        for(i=0;i<2;i++) painted_mine[i]=CARD_NONE;
+    }
+    mine_drawn=count;
     for(i=0;i<2;i++)
         if(painted_mine[i]!=g_cards[i]) {
             draw_card(g_cards[i],(uint8_t)(OVAL_MY_X+i*CARD_CELL),OVAL_MY_Y);
             painted_mine[i]=g_cards[i];
         }
-    /* Clearing the pot each time keeps a shrink from leaving digits behind;
-     * the erase needs the cached text forgotten or text_at() skips it. */
-    solid(105,42,46,10,C_FELT);
-    text_forget(OVAL_POT_X,OVAL_POT_Y);
+    /* The pot and the label are redrawn only when their text changes: each
+     * redraw carries a clear of its band and the band is what costs. */
     strcpy(line,"POT "); u2s(num,g_pot); strcat(line,num);
-    text_at(OVAL_POT_X,OVAL_POT_Y,line);
-    solid(34,94,62,20,C_FELT);
-    text_forget(OVAL_LABEL_X,96); text_forget(OVAL_LABEL_X,106);
+    if(strcmp(line,pot_line)) {
+        strcpy(pot_line,line);
+        oval_clear(OVAL_POT_X-2,OVAL_POT_Y-1,46,10);
+        text_forget(OVAL_POT_X,OVAL_POT_Y);
+        text_at(OVAL_POT_X,OVAL_POT_Y,line);
+    }
+    /* My stack and the hand name are one line under the bottom pod: beside the
+     * cards they overlapped the left-hand pods. */
     if(seated) {strcpy(line,"STK "); u2s(num,g_stack); strcat(line,num);}
     else line[0]=0;
-    text_at(OVAL_LABEL_X,96,line);
-    text_at(OVAL_LABEL_X,106,g_hand_name);
+    if(seated && g_hand_name[0]) {strcat(line,"  "); strcat(line,g_hand_name);}
+    if(strcmp(line,label_line)) {
+        strcpy(label_line,line);
+        solid(0,OVAL_LABEL_Y,150,9,C_BLACK);
+        text_forget(0,OVAL_LABEL_Y);
+        text_at(0,OVAL_LABEL_Y,line);
+    }
     draw_header();
     draw_panel_line();
     draw_actions();
     text_at(STATUS_X,STATUS_Y,g_status);
 }
-#endif /* OVAL_TABLE */
-
-
-static void draw_all(void) {
-#ifdef OVAL_TABLE
-    draw_all_oval();
-#else
-    draw_header();
-    draw_seats();
-    draw_board();
-    draw_mine();
-    draw_mine_label();
-    draw_panel();
-    draw_actions();
-    text_at(STATUS_X,STATUS_Y,g_status);
-#endif
-}
 
 #ifdef OVAL_TIMING
 #define JIFFY (*(volatile uint16_t *)0xFC9E)
-/* Jiffy bench: a fake table, then ten draws of whatever screen this build
- * has, so the 3x3 and the oval are timed by identical code. */
+/* Jiffy bench: a fake table, ten draws of the oval alone and ten whole redraws
+ * with the oval already on screen, the numbers PPOKER.md quotes. */
 static void bench(void) {
-    uint8_t i; uint16_t t0,t1,a,b;
-    char line[44],num[6];
+    uint8_t i; uint16_t t0,t1,a=0,b,c;
+    char line[62],num[6];
     joined=1; seated=1; g_seat=0; g_flags=2; g_call=20; g_pot=180; g_hand=2;
     g_level=1; g_sb=10; g_bb=20; g_left=9; g_stack=1460; g_minraise=40; g_timer=12;
     g_over=0;
@@ -671,17 +635,19 @@ static void bench(void) {
     seats[0].nick[3]='N'; seats[0].nick[4]='N'; seats[0].nick[5]=0;
     field_count=0;
     HMMV(0,0,256,212,PAIR(C_BLACK));
-    a=0;
-#ifdef OVAL_TABLE
     t0=JIFFY;
     for(i=0;i<10;i++) {oval_drawn=0; draw_oval();}
     t1=JIFFY; a=(uint16_t)(t1-t0);
-#endif
     t0=JIFFY;
     for(i=0;i<10;i++) draw_all();
     t1=JIFFY; b=(uint16_t)(t1-t0);
-    strcpy(line,"10X OVAL "); u2s(num,a); strcat(line,num); strcat(line,"J 10X REDRAW ");
-    u2s(num,b); strcat(line,num); strcat(line,"J");
+    t0=JIFFY;
+    for(i=0;i<10;i++) {g_pot=(uint16_t)(180+i); draw_all();}   /* pot changes */
+    t1=JIFFY; c=(uint16_t)(t1-t0);
+    /* Short labels: 42 characters are all that fit on the status line. */
+    strcpy(line,"O "); u2s(num,a); strcat(line,num); strcat(line,"J R ");
+    u2s(num,b); strcat(line,num); strcat(line,"J P ");
+    u2s(num,c); strcat(line,num); strcat(line,"J");
     text_at(0,STATUS_Y,line);
     while(!Inkey());
 }
@@ -843,6 +809,10 @@ static void chat_window(void) {
     }
     HMMV(0,0,256,212,PAIR(C_BLACK));
     field_count=0;
+    oval_drawn=0;
+    pot_line[0]=0;
+    label_line[0]=0;
+    memset(pod_line,0,sizeof(pod_line));
     memset(seat_mark,255,sizeof(seat_mark));
     memset(painted_board,255,sizeof(painted_board));
     memset(painted_mine,255,sizeof(painted_mine));
@@ -857,10 +827,8 @@ static void chat_window(void) {
 #define MENU_Y 52
 static void popup_close(void) {
     field_count=0;
-#ifdef OVAL_TABLE
     oval_drawn=0;                       /* the table itself has to be redrawn */
     memset(pod_line,0,sizeof(pod_line));
-#endif
     solid(0,0,256,212,C_BLACK);
     memset(seat_mark,255,sizeof(seat_mark));
     memset(painted_board,255,sizeof(painted_board));

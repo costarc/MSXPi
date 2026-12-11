@@ -27,8 +27,8 @@ import time
 from pathlib import Path
 
 import poker_table_openmsx as table
-from poker_table_openmsx import (ANN, BOB, STATUS_X, STATUS_Y, seat_of, seat_text,
-                                 text_at)
+from poker_table_openmsx import (ANN, BOB, STATUS_X, STATUS_Y, best_text, seat_of,
+                                 seat_text, text_at)
 
 PORTS = (5075, 5076)
 RELAY_PORT = 5092
@@ -291,11 +291,12 @@ def main(argv=None):
         drawn = text_at(final, STATUS_X, STATUS_Y) if final else ''
         check('%s drew the end: status names %s' % (label, winner), winner in drawn and
               'WIN' in drawn, drawn)
-        panel = text_at(final, 194, 68, 6) if final else ''
+        panel = best_text(final, 0, 9, 36) if final else ''
         check('%s drew OVER in the panel' % label, 'OVER' in panel, panel)
-        lost = seat_text(final, seats[loser]) if final else ''
+        mine = seats[ANN] + 1 if client == 0 else seats[BOB] + 1
+        lost = seat_text(final, seats[loser], mine) if final else ''
         check("%s drew the loser's seat as OUT" % label, loser in lost and 'OUT' in lost, lost)
-        won = seat_text(final, seats[winner]) if final else ''
+        won = seat_text(final, seats[winner], mine) if final else ''
         print('  %s seats: %s | %s' % (label, won, lost))
         log = (work / ('client-%d.log' % client)).read_text()
         check('%s pressed A on its turn' % label, 'pressing A on my turn' in log, log)

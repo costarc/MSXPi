@@ -32,14 +32,20 @@ so the game is playable without remembering a key.
 
 ```text
 y=1    room, level, blinds, hand number, players left
-y=10   nine seats in a 3x3 grid, each: nickname, stack, last action, bet, cards
-y=85   pot
-y=92   the board (five shared cards) and the dealer's message
-y=132  your hole cards and hand name
-x=194  panel: seat, stack, to call, minimum raise, action clock
-y=174  the five actions, the selected one highlighted
+y=9    panel: seat, stack, to call, minimum raise, pot, action clock
+y=23   two of the nine pods, on the top edge of the table
+x=0    three pods down the left side; x=210 three down the right side
+y=44   pot, on the felt
+y=54   the board, five shared cards
+y=96   your hole cards
+y=146  your own pod, the bottom one of the nine
+y=164  your stack and hand name
+y=174  the five actions, only while it is your turn
 y=205  the status line
 ```
+
+The table is the oval of `## The oval table` below; the pods rotate so that your
+seat is always the bottom one.
 
 Seats light their frame when they act, show `FOLD`, `ALLIN`, `-` for a
 disconnected player and dim a stack of zero. Cards are drawn from 26x36 2bpp
@@ -52,122 +58,106 @@ Startup caches the 53 card tiles (13,356 bytes) and the 50-glyph font at VRAM
 page 1 lines 256-496, then never reloads them; a refresh copies only the cells
 whose card or character changed, exactly as PChess does with its board.
 
-## Oval table: feasibility
+## The oval table
 
-Whether the table can be the X68000 Poker Tournament's oval instead of the 3x3
-grid. The prototype is in `ppoker.c` behind `-DOVAL_TABLE` (`OVAL=1` in
-`make.bat ppoker`); the default build and `target/ppoker.com` are untouched, so
-players still get the grid. The screenshots from the openMSX table scene are
-`documents/PPOKER-OVAL-TABLE-1.png` (seat 1) and `-2.png` (seat 9, whose pod is
-the bottom one).
-
-### The model and the third
-
-`code/poker/src/ui_x68k.c` of the X68000 book (branch `thread/poker`) draws a
-768x512 screen: table centre (384,236); four ellipses 334x158, 326x150, 306x130
-and 300x124; nine pods of 156x44 at
-
-    (384,376) (191,343) (89,260) (124,166) (281,104)
-    (487,104) (644,166) (679,260) (577,343)
-
-clockwise from the bottom one, the player's own pod always the bottom one and
-the others rotated with it; the pot above the board; the board in a strip at
-x 234..535, y 148..230.
-
-256x212 is a third of that screen, so the plan below is those numbers divided by
-three and clamped to the edges - a re-design of the same idea, not a port.
-
-### The pixel plan (256x212)
+The table is the X68000 Poker Tournament's oval at a third of its size.
+`code/poker/src/ui_x68k.c` in the book (branch `thread/poker`) centres it at
+(384,236) with four ellipses and nine 156x44 pods; here the centre is (128,88).
 
 | what | where |
 | --- | --- |
-| header | y=1, one line, unchanged |
-| oval | centre (128,88); rings 112x56 (rail, grey), 110x54 (rim), 106x50 (felt): the table spans x 16..240, y 32..144 |
-| nine pods | 52x16, clockwise from the bottom, top left corner x,y: mine (102,132), then (29,120), (0,89), (0,54), (63,31), (141,31), (201,54), (204,89), (175,120) |
-| pot | `POT n` at (107,44) |
-| board | five 26x36 cards at x 63+28i, y 54, so x 63..201, y 54..90 |
-| own cards | two 26x36 cards at x 102+28i, y 96, so x 102..156, y 96..132 |
-| my stack, hand name | one line each at (36,96) and (36,106), beside the cards |
-| panel | one row at y=9: `SEAT n STK n CALL n MIN n` from x 0, `POT n`, the clock and `OVER` from x 202 |
-| actions | y 174, 183, 192, unchanged |
+| header | y=1: room, level, blinds, hand number, players left |
+| panel | y=9: `SEAT n STK n CALL n MIN n` from x 0, then the pot and the clock from x 202; `OVER` joins the left part when the tournament ends, because only 54 pixels are left to the right edge |
+| rail, rim, felt | three ellipses at (128,88): rail 162x112, rim 152x102, felt 140x92, so the table is x 47..209, y 32..144 |
+| nine pods | 46x16, clockwise from the bottom: (128,154), (233,134), (233,104), (233,74), (170,23), (86,23), (23,74), (23,104), (23,134) |
+| pot | `POT n` at (107,44), on the felt |
+| board | five 26x36 cards at x 59+28i, y 54: x 59..197, y 54..90 |
+| own cards | two 26x36 cards at x 102+28i, y 96: x 102..156, y 96..132 |
+| my stack, hand name | one line at (0,164), under the bottom pod |
+| actions | y 174, 183, 192, drawn only while it is your turn |
 | status | y 205, unchanged |
 
-The rotation is the prototype's: pod `pos` shows seat `(pos + seat - 1) % 9`, so
-your pod is always the bottom one, gold framed.
+Pod `pos` shows seat `(pos + seat - 1) % 9`, so your pod is always the bottom
+one, gold framed, and the others rotate with it; the player on the clock gets a
+yellow frame. Line 1 is `n NICK`: the seat digit, a space, a `>` for your own pod
+and up to six letters of nickname, seven characters in 46 pixels. Line 2 is the
+stack and then either a bet (`1460+20`) or one letter: `W` waiting, `F` folded,
+`A` all in, `D` disconnected, `OUT` for a stack of zero.
 
-### What a pod can show
+The pods sit outside the rail: the side pods touch the screen edges and the two
+top pods are above the rail's top row, so no pod cuts into the rim and no pod's
+stack line crosses the rail.
 
-- Line 1 is `n NICK`: the seat digit, a space and six letters of nickname -
-  seven characters, 46 pixels, the pod is 52 wide and the glyphs are 6. Your own
-  pod has a `>` after the digit, so it gets five. Today's seat cell is 58 pixels,
-  nine characters ("9 BOT7").
-- Line 2 is the stack and then either a bet (`1460+20`) or one letter: `W`
-  waiting, `F` folded, `A` all in, `D` disconnected, `OUT` for a stack of zero.
-  The grid spells WAIT, FOLD, ALL, DISC in a column.
-- The frame carries the state: gold yours, yellow the player on the clock.
+The screenshots of the shuffle-free table scene are
+`documents/PPOKER-OVAL-DEFAULT-1.png` (seat 1 on the clock, the action menu
+showing), `-2.png` (seat 9, whose pod is the bottom one) and `-3.png` (after the
+key, no menu). `documents/PPOKER-OVAL-TABLE-1.png` and `-2.png` are the earlier
+prototype, kept for comparison.
 
-### What shrinks or moves, with numbers
+### Drawing the oval
 
-- The panel is the big loss: its 62x56 column at x 194..255, y 12..68 is where
-  pods 7 and 8 now sit, so eight rows become one 42-column line at y=9. Every
-  field stays (seat, stack, call, minimum raise, pot, clock, `OVER`); none gets
-  a second line.
-- Text on the felt: the glyph tiles are 6x7 with a black background, so every
-  string paints a black patch - 46x10 for the pot, 62x20 for stack and hand name,
-  252x7 for the panel row. A transparent text mode needs a second 50-glyph set
-  (50 x 42 bytes = 2,100 bytes of VRAM) and a VDP copy with the transparent
-  logical op; it is not in the prototype.
-- Your cards keep their 26x36 tiles but move to the middle of the felt, so the
-  stack and the hand name are one line each beside them instead of three lines
-  under them; `OVER` moved to the panel row.
-- The board keeps its card size. At y=54 the felt has narrowed to about 70
-  pixels either side of centre, so the two outer cards overhang the felt onto the
-  rim ring - still table, not background.
-- Nothing is dropped from today's screen: seat, nick, stack, action, my cards,
-  hand name, pot, board, level, hand number, players, actions, clock, status.
+`draw_all()` draws the rings row by row only while `oval_drawn` is 0, which is
+when a table appears and again after every popup: `popup_close()` and the chat
+window clear the screen, so they reset the flag. Each row is one LMMV fill with
+its own three segment boundaries (black outside the rail, grey rail, the lighter
+rim, felt).
+
+The band behind the board and behind your cards is cleared with `oval_clear()`,
+which draws the same rings for the rows of that band instead of one colour. That
+is what removes the stray line: when the board shrinks, the cards' old right edge
+used to stay as a 2-pixel line on the rim.
 
 ### Measured drawing cost
 
-The prototype has a bench behind `-DOVAL_TIMING` (`TIMING=1` in `make.bat`): it
-draws a full table ten times and prints two counts on the status line, the oval
-alone from scratch and a whole redraw with the oval already there. A jiffy is
-20 ms. Canon V-25 profile in openMSX, the machine the other scenes use.
+The bench behind `-DOVAL_TIMING` (`TIMING=1` in `make.bat`, `TIMING=1` before
+`make.sh ppoker`) draws a full table ten times with a fake table and prints three
+counts on the status line: `O` the oval alone from scratch, `R` a whole redraw
+with nothing changed, `P` a whole redraw with the pot changing (as it does on a
+bet). A jiffy is 20 ms. Canon V-25 profile in openMSX, the machine the other
+scenes use, 100 % speed.
 
-| build | what | 10 draws | one draw |
-| --- | --- | --- | --- |
-| grid (today) | full redraw | 125 jiffies | 12.5 jiffies = 250 ms |
-| oval | the oval alone, from scratch | 1,487 jiffies | 148.7 jiffies = 2.97 s |
-| oval | full redraw, oval already on screen | 117 jiffies | 11.7 jiffies = 234 ms |
+| what | 10 draws | one draw |
+| --- | --- | --- |
+| `O` the oval alone, from scratch | 1,462 jiffies | 146.2 jiffies = 2.92 s |
+| `R` a full redraw, nothing changed | 219 jiffies | 21.9 jiffies = 438 ms |
+| `P` a full redraw, the pot changing | 213 jiffies | 21.3 jiffies = 426 ms |
+| the grid's full redraw, before this card | 125 jiffies | 12.5 jiffies = 250 ms |
 
-- The oval is 323 LMMV row fills (113 + 109 + 101 for the three rings), so a row
-  costs about 9 ms: one VDP command per row, set up by the Z80 through Fusion-C.
-  Any row-wise drawing costs the same, and on the X68000 four ellipses are 1,268
-  line calls and 1.1 s on a 10 MHz 68000, so the shape is not what is expensive.
-- The per-action redraw is 234 ms against today's 250 ms: it fits in one poll
-  period (60 jiffies = 1.2 s) and is as cheap as the grid's. Most of that budget
-  is the pods, and only when they change - redrawing all nine every poll was
-  442 ms until each pod remembered its two lines.
-- The oval has to be drawn once when the table is first shown, not per redraw:
-  2.97 s of a table appearing, and again after every popup, because the popup
-  overwrites it. It cannot be cached off screen and restored with one HMMM: the
-  visible screen is 212 of the 256 lines (27,136 of 32,768 bytes) and the card
-  cache and the font live from line 256 on, so the free run is lines 212-255 =
-  5,632 bytes, while the oval's bounding box is 224x112 = 12,544 bytes.
-- The table scene's checks still look at 3x3 coordinates, so they fail against
-  the prototype (seats, panel, hand name); the frames are what it produces, and
-  it does produce them. Teaching the scene the oval's coordinates belongs to the
-  card that switches the default.
+- The oval is about 340 LMMV row fills, so a row costs about 9 ms: one VDP
+  command per row, set up by the Z80 through Fusion-C. Any row-wise drawing
+  costs the same, and on the X68000 four ellipses are 1,268 line calls and 1.1 s
+  on a 10 MHz 68000, so the shape is not what is expensive.
+- A redraw costs about 430 ms whether the pot changes or not: the fixed rows
+  (header, panel, actions, status) are drawn every time and they dominate. Each
+  pod remembers its two lines and each card its tile, so an unchanged pod, card
+  or board is not redrawn; a pod that changes adds about 6 ms. A poll period is
+  60 jiffies (1.2 s), so a redraw fits in it with room for the link.
+- The oval cannot be cached off screen and restored with one HMMM: the visible
+  screen is 212 of the 256 lines (27,136 of 32,768 bytes) and the card cache and
+  the font live from line 256 on, so the free run is lines 212-255 = 5,632 bytes,
+  while the oval's bounding box is 164x114 = 18,696 bytes. It is redrawn when it
+  is needed, which costs 3 s once per table and once per popup.
+- `poker_table_openmsx.py` checks the oval: the nine pods by ring position (with
+  the rotation, for both clients), that no pod rectangle crosses the rail, the
+  pot, the board strip, your two cards, the one-row panel, the hand name at y=164
+  and the action menu only on your turn.
 
-### Recommendation
+### What the screen gives up
 
-**Adopt, with the compromises above.** The compromises are real but small: one
-line of panel instead of eight, six letters of nickname, one-letter action
-flags, and black patches behind the text on the felt. The price is a single 3 s
-draw when a table appears, because the per-action redraw is already as cheap as
-the grid's (234 ms against 250 ms). That 3 s is the only thing that argues for
-keeping the grid. If Roni wants it, the next card makes `-DOVAL_TABLE` the
-default, teaches `poker_table_openmsx.py` the oval's coordinates and draws the
-oval once per table (which the prototype already does).
+The 3x3 grid's 62x56 panel column at x 194..255 is where the rim pods now sit, so
+the eight panel rows are one 42-column line at y=9. Every field stays (seat,
+stack, to call, minimum raise, pot, clock, `OVER`); none gets a second line.
+Nicknames lose two letters in the pod's first line, and the action word becomes
+one letter on the second. The stack and the hand name are one line, under the
+bottom pod, instead of three lines beside your cards. Nothing else is dropped:
+seat, nick, stack, action, your cards, hand name, pot, board, level, hand number,
+players left, actions, clock, status.
+
+The glyph tiles are 6x7 with a black background, so every string on the felt
+paints a black patch: 46x10 for the pot, 150x9 for the stack and hand name, 54x7
+for the pot column of the panel. A transparent text mode would need a second
+50-glyph set (50 x 42 = 2,100 bytes of VRAM) and a transparent logical op; it is
+not in this card.
 
 ## Building
 
@@ -188,12 +178,11 @@ The result is about 34 KB, ending below `0x8900`, well inside the TPA of every
 disk in `software/Client/tests/pchess_memory_test.py` (`PPOKER.COM` is checked
 there too).
 
-Two switches build the alternatives: `OVAL=1` adds `-DOVAL_TABLE` (the
-oval table of the section above) and `TIMING=1` adds `-DOVAL_TIMING` (the
-oval bench, which prints its jiffy counts at y=205 and waits for a key).
-Both take effect as `set "OVAL=1"` before `make.bat ppoker`; the default
-build is unchanged and still matches the committed `target/ppoker.com`
-byte for byte.
+One switch builds the alternative: `TIMING=1` adds `-DOVAL_TIMING` (the oval
+bench, which prints its jiffy counts at y=205 and waits for a key). It takes
+effect as `set "TIMING=1"` before `make.bat ppoker`, or `TIMING=1 bash make.sh
+ppoker`; the default build is the oval table and matches the committed
+`target/ppoker.com` byte for byte.
 
 ## Tests
 
