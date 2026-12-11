@@ -960,6 +960,27 @@ def error_packet(message):
     return bytes(data)
 
 
+def lobby_packet(rows, unread, status):
+    """The IRC lobby: up to four 42-character table rows and a status line.
+
+    Four rows stop before offset 208, where the status line sits; a chat
+    packet can use five because it has no status line.
+    """
+    data = bytearray(PACKET)
+    data[0:4] = b'POKR'
+    data[5] = ord('L')
+    rows = list(rows)[:4]
+    for i, row in enumerate(rows):
+        text = row[:42].encode('ascii', 'replace')
+        data[8 + i * 44:8 + i * 44 + len(text)] = text
+    data[240] = len(rows)
+    data[241] = min(unread, 255)
+    text = status.upper()[:39].encode('ascii', 'replace')
+    data[208:208 + len(text)] = text
+    data[255] = sum(data[0:255]) & 0xFF
+    return bytes(data)
+
+
 # ---------------------------------------------------------------- the host
 
 class Rooms:
@@ -1022,12 +1043,62 @@ def forward(url, payload):
     return bytes.fromhex(result['packet'])
 
 
+LOBBY_CONFIG = ('IRCADDR', 'PCHESSIRCPORT', 'IRCNICK', 'IRCTLS', 'IRCACCOUNT', 'IRCPASSWORD')
+_poker_irc = None
+
+
+def poker_irc(config):
+    """Open, or keep, the one IRC lobby connection this server has."""
+    global _poker_irc
+    from msxpi_game_irc import IRC
+    from msxpi_poker_irc import PokerPeer
+
+    if _poker_irc is None:
+        # An unset msxpi.ini var arrives as None; IRC's defaults need a str.
+        values = {key: config.get(key) for key in LOBBY_CONFIG}
+        _poker_irc = IRC({key: value for key, value in values.items()
+                          if value is not None}, None, PokerPeer)
+    return _poker_irc
+
+
+def local_lobby(args, command, config):
+    """The PKR1 lobby: list tables, seek one, and talk in #msxpi."""
+    global _poker_irc
+    action = args[1] if len(args) > 1 else ''
+    if action == 'close':
+        if _poker_irc is not None:
+            _poker_irc.close()
+            _poker_irc = None
+        return lobby_packet((), 0, 'LOBBY CLOSED')
+    if action not in ('', 'poll', 'tables', 'seek', 'say', 'chat'):
+        raise ValueError('POKER LOBBY [SEEK|SAY TEXT|CHAT|CLOSE]')
+    connection = poker_irc(config)
+    connection.poll()
+    text = command.partition(' ')[2].partition(' ')[2] if action == 'say' else ''
+    if action in ('seek', 'say'):
+        if not connection.ready:
+            raise ValueError('LOBBY NOT READY - WAIT')
+        if action == 'seek':
+            connection.peer.seek()
+        else:
+            connection.peer.say(text)
+    elif action == 'chat':
+        if not connection.ready:
+            raise ValueError('LOBBY NOT READY - WAIT')
+        return chat_packet(*connection.peer.take_chat(5))
+    connection.poll()
+    peer = connection.peer
+    status = 'IRC LINK LOST - RECONNECTING' if connection.reconnecting else peer.status
+    return lobby_packet(peer.rows(), len(peer.chat), status)
+
+
 def handle_command(command, config=None, now=None):
     """Run one PPOKER command and return the MSX's 256-byte reply.
 
     Called by the MSXPi server's `poker` command.  With POKERRELAY set the
     command is forwarded to the hosting server, which owns the table; without
-    it this server hosts (the first `join ROOM` creates the tournament).
+    it this server hosts (the first `join ROOM` creates the tournament).  The
+    IRC lobby is always this server's own connection, so it is never forwarded.
     """
     config = config or {}
     now = time.monotonic() if now is None else now
@@ -1035,6 +1106,11 @@ def handle_command(command, config=None, now=None):
     nick = default_nick(config)
     if not args:
         return error_packet('poker join ROOM')
+    if args[0] == 'lobby':
+        try:
+            return local_lobby(args, command, config)
+        except Exception as exc:
+            return error_packet(str(exc))
     say_text = command.partition(' ')[2] if args[0] == 'say' else ''
     if args[0] == 'nick' and len(args) == 2:
         nick = args[1][:12].upper()

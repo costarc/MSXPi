@@ -47,7 +47,8 @@ y=205  the status line
 The table is the oval of `## The oval table` below; the pods rotate so that your
 seat is always the bottom one.
 
-Seats light their frame when they act, show `FOLD`, `ALLIN`, `-` for a
+Pods light their frame when they act, show `FOLD`, `ALLIN`, `WIN` for the
+champion once the tournament is over, `-` for a
 disconnected player and dim a stack of zero. Cards are drawn from 26x36 2bpp
 tiles kept off screen: `software/tools/make_poker_cards.py` regenerates
 `ppoker_cards.h` from David Bellot's vector deck (LGPL-2.1), building the suit
@@ -82,7 +83,9 @@ one, gold framed, and the others rotate with it; the player on the clock gets a
 yellow frame. Line 1 is `n NICK`: the seat digit, a space, a `>` for your own pod
 and up to six letters of nickname, seven characters in 46 pixels. Line 2 is the
 stack and then either a bet (`1460+20`) or one letter: `W` waiting, `F` folded,
-`A` all in, `D` disconnected, `OUT` for a stack of zero.
+`A` all in, `D` disconnected, `OUT` for a stack of zero, and `WIN` for the
+champion once the tournament is over (that line shows WIN instead of the stack,
+because the pod holds seven characters).
 
 The pods sit outside the rail: the side pods touch the screen edges and the two
 top pods are above the rail's top row, so no pod cuts into the rim and no pod's

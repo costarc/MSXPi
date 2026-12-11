@@ -254,6 +254,12 @@ static char g_room[17];
 static uint8_t joined,seated,entry_mode,entry_len,action_row;
 static char entry[20];
 
+/* The IRC lobby screen: the table rows the server last sent (PKR1). */
+#define LOBBY_ROWS 4
+#define LOBBY_COLS 42
+static char lobby_rows[LOBBY_ROWS][LOBBY_COLS+1];
+static uint8_t lobby_count;
+
 static uint16_t get16(const uint8_t *p) {return (uint16_t)p[0]|((uint16_t)p[1]<<8);}
 
 static void parse_status(void) {
@@ -289,6 +295,19 @@ static void parse_table(void) {
     seated=(uint8_t)(g_seat<SEAT_MAX);
 }
 
+/* A lobby packet ('L'): up to four table rows, the unread count and status. */
+static void parse_lobby(void) {
+    uint8_t i,j;
+    lobby_count=reply[240];
+    if(lobby_count>LOBBY_ROWS) lobby_count=LOBBY_ROWS;
+    for(i=0;i<lobby_count;i++) {
+        for(j=0;j<LOBBY_COLS && reply[8+i*44+j];j++) lobby_rows[i][j]=(char)reply[8+i*44+j];
+        lobby_rows[i][j]=0;
+    }
+    g_chat_unread=reply[241];
+    parse_status();
+}
+
 /* ---------------------------------------------------------------- link */
 
 /* The MSXPi CPLD drives port $56 as 0 or 1 (its ready bit).  With no
@@ -310,9 +329,10 @@ static uint8_t exchange(const char *cmd) {
     }
     for(i=0;i<255;i++) sum+=reply[i];
     if((sum&0xFF)!=reply[255]) {strcpy(g_status,"BAD PACKET - RETRY"); return 0;}
-    if(reply[4]==0 && (reply[5]=='C' || reply[5]=='E')) {
+    if(reply[4]==0) {
         g_kind=reply[5];
         if(reply[5]=='E') {parse_status(); text_at(STATUS_X,STATUS_Y,g_status);}
+        else if(reply[5]=='L') parse_lobby();
         return 1;
     }
     g_kind=1;
@@ -339,6 +359,8 @@ static void draw_header(void) {
     text_at(0,HEADER_Y,line);
 }
 
+/* The grid's draw_seats() is gone: the oval's draw_pods() replaces it, so the
+ * lobby branch's copy of the grid cell code was dropped here. */
 
 
 static const char *action_name(uint8_t row) {
@@ -508,6 +530,8 @@ static void draw_pods(void) {
             strcat(one,seats[i].nick[0]?seats[i].nick:"?");
             one[7]=0;                   /* the pod is 46 wide: seven characters */
             if(!seats[i].stack) strcpy(two,"OUT");
+            else if(g_over) strcpy(two,"WIN"); /* the pod holds seven characters: the
+                                               * stack and WIN do not both fit */
             else {
                 u2s(num,seats[i].stack);
                 strcpy(two,num);
@@ -662,11 +686,11 @@ static void draw_lobby(void) {
     text_at(24,32,"TOURNAMENT, 9 SEATS, MSXPI");
     text_at(24,52,"J  JOIN A TABLE");
     text_at(24,62,"H  HOST A TABLE");
-    text_at(24,72,"N  NICKNAME");
-    text_at(24,82,"ESC  MENU");
+    text_at(24,72,"L  IRC LOBBY");
+    text_at(24,82,"N  NICKNAME");
+    text_at(24,92,"ESC  MENU");
     if(g_room[0]) {strcpy(line,"ROOM: "); strcat(line,g_room); text_at(24,100,line);}
     strcpy(line,"NICK: "); strcat(line,g_nick); text_at(24,110,line);
-    text_at(24,120,"ESC MENU");
     text_at(STATUS_X,STATUS_Y,g_status);
 }
 
@@ -704,7 +728,8 @@ static void play_pending(void) {
 #define CHAT_INPUT_Y 193
 #define CHAT_MAX_INPUT 100
 static char chat_log[CHAT_LINES][CHAT_COLS+1];
-static uint8_t chat_private[CHAT_LINES],chat_rows,chat_new;
+static uint8_t chat_private[CHAT_LINES],chat_new;
+static uint8_t chat_rows;
 
 static void chat_push(const char *row,uint8_t priv) {
     if(chat_rows==CHAT_LINES) {
@@ -736,7 +761,8 @@ static void chat_line(uint8_t y,const char *s,uint8_t priv) {
     solid(0,y,256,FONT_H+1,C_BLACK);
     for(n=0;s[n] && n<CHAT_COLS;n++) {
         g=glyph(s[n]);
-        HMMM(GLYPH_X(g),(uint8_t)(GLYPH_Y(g)+(priv?PRIVATE_FONT:0)),(uint8_t)(2+n*FONT_W),y,FONT_W,FONT_H);
+        /* GLYPH_Y is 472 or more: HMMM needs the full 9-bit Y, not a byte. */
+        HMMM(GLYPH_X(g),GLYPH_Y(g)+(priv?PRIVATE_FONT:0),(uint8_t)(2+n*FONT_W),y,FONT_W,FONT_H);
     }
 }
 
@@ -747,37 +773,39 @@ static void chat_draw_log(void) {
 static void chat_draw_input(const char *input,uint8_t len) {
     char line[CHAT_COLS+1];
     uint8_t shown=(uint8_t)(len>CHAT_COLS-4?CHAT_COLS-4:len);
-    strcpy(line,"> ");
+    strcpy(line,"= ");
     memcpy(line+2,input+len-shown,shown);
-    line[2+shown]='_'; line[3+shown]=0;
+    line[2+shown]=0;
     chat_line(CHAT_INPUT_Y,line,0);
+    solid((uint16_t)(2+(2+shown)*FONT_W),CHAT_INPUT_Y,FONT_W,FONT_H,C_WHITE);
 }
 
-static uint8_t chat_pull(void) {
+/* `irc` is the lobby chat: no seat is needed there, only the IRC link. */
+static uint8_t chat_pull(uint8_t irc) {
     uint8_t i,rounds=0;
     char row[CHAT_COLS+1];
     do {
-        if(!exchange("poker chat") || reply[5]!='C') return 0;
+        if(!exchange(irc?"poker lobby chat":"poker chat") || reply[5]!='C') return 0;
         for(i=0;i<reply[240] && i<5;i++) {
             memcpy(row,reply+8+i*44,CHAT_COLS); row[CHAT_COLS]=0;
-            chat_push(row,reply[8+i*44+CHAT_COLS+1]);
+            chat_push(row,reply[8+i*44+CHAT_COLS]);
         }
         g_chat_unread=reply[241];
     } while(reply[241] && ++rounds<4);
     return 1;
 }
 
-static void chat_window(void) {
+static void chat_window(uint8_t irc) {
     char input[CHAT_MAX_INPUT+1];
     uint8_t key,len=0;
     uint16_t lastpoll,now;
-    if(!seated) {strcpy(g_status,"CHAT NEEDS A TABLE"); return;}
+    if(!seated && !irc) {strcpy(g_status,"CHAT NEEDS A TABLE"); return;}
     input[0]=0;
     HMMV(0,0,256,212,PAIR(C_BLACK));
     chat_line(1,"CHAT - ESC OR TAB CLOSES",0);
     solid(0,9,256,1,C_YELLOW);
     solid(0,CHAT_INPUT_Y-3,256,1,C_YELLOW);
-    chat_pull();
+    chat_pull(irc);
     chat_draw_log();
     chat_draw_input(input,len);
     lastpoll=*(volatile uint16_t *)0xFC9E;
@@ -787,7 +815,7 @@ static void chat_window(void) {
         if(!key) {
             if((uint16_t)(now-lastpoll)>=60) {
                 lastpoll=now; chat_new=0;
-                if(chat_pull() && chat_new) chat_draw_log();
+                if(chat_pull(irc) && chat_new) chat_draw_log();
             }
             continue;
         }
@@ -796,11 +824,12 @@ static void chat_window(void) {
         else if(key==13) {
             if(len) {
                 char cmd[110];
-                strcpy(cmd,"poker say "); strcat(cmd,input);
+                strcpy(cmd,irc?"poker lobby say ":"poker say "); strcat(cmd,input);
                 if(exchange(cmd)) {
                     chat_add("YOU: ",input,0);
+                    chat_pull(irc);
+                    chat_draw_log();
                     len=0; input[0]=0;
-                    chat_pull(); chat_draw_log();
                     chat_line(1,"CHAT - ESC OR TAB CLOSES",0);
                 } else chat_line(1,"LINK ERROR",0);
             }
@@ -818,7 +847,52 @@ static void chat_window(void) {
     memset(painted_mine,255,sizeof(painted_mine));
     g_chat_unread=0;
     if(pending_tune==tune_chat) pending_tune=0;
-    exchange("poker poll");
+    exchange(irc?"poker lobby":"poker poll");
+}
+
+/* ---------------------------------------------------------------- lobby */
+
+static void lobby_draw(void) {
+    uint8_t i;
+    field_count=0;
+    HMMV(0,0,256,212,PAIR(C_BLACK));
+    text_at(2,1,"IRC LOBBY - #MSXPI");
+    solid(0,9,256,1,C_YELLOW);
+    if(!lobby_count) text_at(2,26,"NO TABLES ANNOUNCED YET");
+    for(i=0;i<lobby_count;i++) text_at(2,(uint8_t)(26+i*10),lobby_rows[i]);
+    text_at(2,150,"S SEEK   TAB CHAT   ESC CLOSE");
+    text_at(STATUS_X,STATUS_Y,g_status);
+}
+
+/* The IRC lobby: the tables other clients announced with PKR1.  It polls
+ * once a second, so an announcement and arriving chat show up by themselves.
+ * TAB opens the lobby chat, where a line goes to #msxpi, not to a table. */
+static void lobby_window(void) {
+    uint8_t key; uint16_t lastpoll,now;
+    if(!exchange("poker lobby")) {
+        strcpy(g_status,"IRC LOBBY NOT AVAILABLE");
+        text_at(STATUS_X,STATUS_Y,g_status);
+        while(!Inkey());
+        return;
+    }
+    lobby_draw();
+    lastpoll=*(volatile uint16_t *)0xFC9E;
+    while(1) {
+        key=Inkey();
+        now=*(volatile uint16_t *)0xFC9E;
+        if(key==27) break;
+        if(key==9) {chat_window(1); lobby_draw(); lastpoll=now; continue;}
+        if(key=='s'||key=='S') {
+            if(exchange("poker lobby seek")) lobby_draw();
+            else text_at(STATUS_X,STATUS_Y,g_status);
+        }
+        if((uint16_t)(now-lastpoll)>=60) {
+            lastpoll=now;
+            if(exchange("poker lobby")) lobby_draw();
+        }
+    }
+    HMMV(0,0,256,212,PAIR(C_FELT));
+    field_count=0;
 }
 
 /* ---------------------------------------------------------------- menu */
@@ -947,7 +1021,7 @@ static uint8_t menu(void) {
         if(key==0x1e && row) row--;
         else if(key==0x1f && row<5) row++;
         else if(key==13 || key==' ') {
-            if(row==0) {quit=2; break;}
+            if(row==0) {quit=2; break;}     /* chat_window(0) in main */
             if(row==1) {prompt(3); break;}
             if(row==2) {info_window(); field_count=0; break;}
             if(row==3) {if(seated) leave_table(); else prompt(1); break;}
@@ -1002,6 +1076,7 @@ int main(void) {
     memset(painted_board,255,sizeof(painted_board));
     memset(painted_mine,255,sizeof(painted_mine));
     joined=0; seated=0; entry_mode=0; entry_len=0; action_row=0;
+    chat_rows=0; chat_new=0;
     g_seat=0xFF; g_kind=0; g_status[0]=0; g_room[0]=0; g_hand=0;
     pending_tune=0;
     strcpy(g_status,"J JOIN  H HOST  N NICK");
@@ -1031,7 +1106,7 @@ int main(void) {
         if(key==27) {
             quit=menu();
             if(quit==1) break;
-            if(quit==2) {chat_window(); draw_all();}
+            if(quit==2) {chat_window(0); draw_all();}
             else if(seated) draw_all(); else draw_lobby();
             arrow_done();
             continue;
@@ -1054,12 +1129,13 @@ int main(void) {
         if(!seated) {
             if(key=='j'||key=='J') {prompt(1); continue;}
             if(key=='h'||key=='H') {prompt(2); continue;}
+            if(key=='l'||key=='L') {lobby_window(); draw_lobby(); arrow_done(); continue;}
             if(key=='n'||key=='N') {prompt(3); continue;}
-            if(key==9) {chat_window(); draw_lobby(); continue;}
+            if(key==9) {chat_window(0); draw_lobby(); continue;}
             if(joined) {draw_all(); arrow_done();}
             continue;
         }
-        if(key==9) {chat_window(); draw_all(); arrow_done(); continue;}
+        if(key==9) {chat_window(0); draw_all(); arrow_done(); continue;}
         if(key=='f'||key=='F') exchange("poker fold");
         else if(key=='c'||key=='C') exchange(g_call?"poker call":"poker check");
         else if(key=='a'||key=='A') exchange("poker allin");
