@@ -100,12 +100,67 @@ def text_at(vram, x, y, count=41, background=0):
     return out.rstrip()
 
 
-def seat_text(vram, index):
-    x = (index % 3) * 64 + 3
-    y = 10 + (index // 3) * 24
-    # The glyph cells start two pixels inside the seat frame.
-    return (text_at(vram, x - 1, y + 2, 10) + ' / ' +
-            text_at(vram, x - 1, y + 11, 10)).strip()
+# ppoker.c's oval pods: 46x16, centred on these points, clockwise from mine
+# (always the bottom one).  Seat i sits at (i + 9 - (my_seat - 1)) % 9.
+POD_X = (128, 233, 233, 233, 170, 86, 23, 23, 23)
+POD_Y = (154, 134, 104, 74, 23, 23, 74, 104, 134)
+POD_W, POD_H = 46, 16
+
+
+def best_text(vram, x, y, count):
+    """text_at at the offset that reads cleanest.
+
+    The font draws a glyph with a one-pixel left bearing, and the bearing
+    differs per character, so the same pod reads one pixel off at another x.
+    """
+    best = ''
+    for off in (1, 2, 0, 3, -1):
+        text = text_at(vram, x + off, y, count)
+        if not best or text.count('?') < best.count('?'):
+            best = text
+    return best
+
+
+def pod_text(vram, pos, count=7):
+    """The two lines of the pod at ring position pos (0 is the bottom one)."""
+    x = POD_X[pos] - POD_W // 2 + 1
+    y = POD_Y[pos] - POD_H // 2
+    return (best_text(vram, x, y + 2, count) + ' / ' +
+            best_text(vram, x, y + 9, count)).strip()
+
+
+def seat_text(vram, index, my_seat=1):
+    """Seat `index` (0-based) as a client whose own seat is `my_seat` (1-based)."""
+    pos = (index + 9 - (my_seat - 1)) % 9
+    return pod_text(vram, pos)
+
+
+def white_pixels(vram, x, y, w=26, h=36):
+    """White (value 15) pixels in a rectangle: a drawn card face has many."""
+    n = 0
+    if len(vram) < 212 * 128:
+        return 0
+    for r in range(h):
+        for c in range(w):
+            px = x + c
+            byte = vram[(y + r) * 128 + px // 2]
+            if ((byte >> 4) if px % 2 == 0 else (byte & 15)) == 15:
+                n += 1
+    return n
+
+
+def pod_clears_rail(pos):
+    """True when the pod at ring position pos is outside the rail ellipse.
+
+    ppoker.c: rail centre (128,88), radii (81,56); a pod is 46x16 centred on
+    POD_X/POD_Y.  Every point of the pod rectangle must be outside the rail.
+    """
+    x0, y0 = POD_X[pos] - POD_W // 2, POD_Y[pos] - POD_H // 2
+    for y in range(y0, y0 + POD_H, 3):
+        for x in range(x0, x0 + POD_W, 3):
+            if ((x - 128) / 81.0) ** 2 + ((y - 88) / 56.0) ** 2 < 1.0:
+                return False
+    return True
 
 
 def drawn_seats(vram):
@@ -272,9 +327,9 @@ proc dump-hand {} {
 proc waitturn {} {
     if {[file exists "%(work)s/turn-b.txt"]} {
         file delete "%(work)s/turn-b.txt"
-        log "pressing C on my turn"
-        type_via_keybuf "c"
-        after time 4 afteraction
+        # The MSX polls the link, so its menu is up a redraw after the relay
+        # says it is this player's turn.
+        after time 2 {dump my-turn; log "pressing C on my turn"; type_via_keybuf "c"; after time 4 afteraction}
     } else { after time 0.5 waitturn }
 }
 ''' % {'work': work.as_posix()}
@@ -333,9 +388,7 @@ proc dump-hand {} {
 proc waitturn {} {
     if {[file exists "%(work)s/turn-a.txt"]} {
         file delete "%(work)s/turn-a.txt"
-        log "pressing C on my turn"
-        type_via_keybuf "c"
-        after time 4 afteraction
+        after time 2 {dump my-turn; log "pressing C on my turn"; type_via_keybuf "c"; after time 4 afteraction}
     } else { after time 0.5 waitturn }
 }
 ''' % {'work': work.as_posix()}
@@ -645,7 +698,7 @@ def main(argv=None):
     art = options.art or ART_ROOT / work.name
     frames = keep_frames(dumps, art, ('lobby', 'hostprompt', 'joinprompt', 'table-empty',
                                       'table-bots', 'table-full', 'table', 'table-hand',
-                                      'after-action', 'final'))
+                                      'my-turn', 'after-action', 'final'))
 
     # The host kept two table-full frames a second apart; check the first one
     # that draws all nine nicks, so one caught mid-draw is not what the checks
@@ -679,36 +732,61 @@ def main(argv=None):
     check('A host prompt', 'NEW ROOM AND RETURN' in text_at(a.get('hostprompt', b''), STATUS_X, STATUS_Y),
           text_at(a.get('hostprompt', b''), STATUS_X, STATUS_Y))
     hosted = a.get('table-empty', b'')
-    check('A seated after HOST', 'SEAT 1' in text_at(hosted, 194, 12, 8), text_at(hosted, 194, 12, 8))
+    check('A seated after HOST', 'SEAT 1' in text_at(hosted, 0, 9, 20), text_at(hosted, 0, 9, 20))
     check('A table header', 'LV1' in text_at(hosted, 0, 1, 20), text_at(hosted, 0, 1, 20))
     check('lone host waits for players', 'WAITING FOR PLAYERS' in text_at(hosted, STATUS_X, STATUS_Y),
           text_at(hosted, STATUS_X, STATUS_Y))
 
     full = a.get('table-full', b'')
-    seats = ' '.join(seat_text(full, i) for i in range(9))
+    # The hand frame is later: by then every seat has arrived in A's packet.
+    # The turn frame is later still, so the flop and the hand name are on it.
+    hand = a.get('table-hand', b'')
+    turn = a.get('my-turn', b'')
+    seats = ' '.join(seat_text(hand, i) for i in range(9))
     print('  nine seats:', seats)
     check('nine seats occupied', all(nick in seats for nick in BOTS + [ANN, BOB]), seats)
-    check('header says PL9', 'PL9' in text_at(full, 0, 1, 24), text_at(full, 0, 1, 24))
-    check('A still seated', 'SEAT 1' in text_at(full, 194, 12, 8), text_at(full, 194, 12, 8))
+    check('header says PL9', 'PL9' in text_at(hand, 0, 1, 24), text_at(hand, 0, 1, 24))
+    check('A still seated', 'SEAT 1' in text_at(hand, 0, 9, 20), text_at(hand, 0, 9, 20))
 
     check('B lobby drawn', 'JOIN A TABLE' in text_at(b.get('lobby', b''), 24, 52, 20),
           text_at(b.get('lobby', b''), 24, 52, 20))
     check('B join prompt', 'ROOM NAME AND RETURN' in text_at(b.get('joinprompt', b''), STATUS_X, STATUS_Y),
           text_at(b.get('joinprompt', b''), STATUS_X, STATUS_Y))
     joined = b.get('table', b'')
-    check('B seated after JOIN', 'SEAT 9' in text_at(joined, 194, 12, 8), text_at(joined, 194, 12, 8))
-    bseats = ' '.join(seat_text(joined, i) for i in range(9))
+    check('B seated after JOIN', 'SEAT 9' in text_at(joined, 0, 9, 20), text_at(joined, 0, 9, 20))
+    bhand = b.get('table-hand', joined)
+    bseats = ' '.join(seat_text(bhand, i, 9) for i in range(9))
     check('B sees the nine seats', all(nick in bseats for nick in BOTS + [ANN, BOB]), bseats)
 
-    hand = a.get('table-hand', b'')
+    # The oval: the pods ring the rail without touching it, the board and own
+    # cards are in their strips on the felt, and the panel is one row.
+    check('oval: no pod touches the rail', all(pod_clears_rail(p) for p in range(9)),
+          [p for p in range(9) if not pod_clears_rail(p)])
+    check('oval: my pod at the bottom', 'BOB' in pod_text(joined, 0, 7),
+          pod_text(joined, 0, 7))
+    check('oval: pot on the felt', best_text(turn, 106, 44, 10).startswith('POT'),
+          best_text(turn, 106, 44, 10))
+    check('oval: panel is one row', 'SEAT 1 STK' in text_at(hand, 0, 9, 26) and
+          'POT' in text_at(hand, 202, 9, 10),
+          (text_at(hand, 0, 9, 26), text_at(hand, 202, 9, 10)))
+    filled = [white_pixels(turn, 59 + 28 * i, 54) > 200 for i in range(5)]
+    check('oval: board cards in their strip', filled[:3] == [True] * 3 and not any(filled[3:]),
+          filled)
+    check('oval: own cards in the felt',
+          white_pixels(turn, 102, 96) > 200 and white_pixels(turn, 130, 96) > 200,
+          (white_pixels(turn, 102, 96), white_pixels(turn, 130, 96)))
+
     check('hand reached the flop', driver.street >= 2, driver.street)
-    check('my hand named', any(name in text_at(hand, 92, 144, 12) for name in HAND_NAMES),
-          text_at(hand, 92, 144, 12))
+    check('my hand named', any(name in best_text(turn, 0, 164, 41) for name in HAND_NAMES),
+          best_text(turn, 0, 164, 41))
     acted = a.get('after-action', b'')
     ann = driver.final.get('ann', b'')
     ann_seat = seat_of(ann, ANN)
     last = ann[64 + ann_seat * 16 + 1] if ann_seat is not None else 0
     check('C sent the action', last in (2, 3), 'last action %d' % last)
+    check('action menu only on my turn', 'FOLD' in best_text(turn, 0, 174, 20) and
+          'SEL ' in best_text(turn, 0, 192, 20) and 'FOLD' not in text_at(acted, 0, 174, 20),
+          (best_text(turn, 0, 174, 20), text_at(acted, 0, 174, 20)))
     for client, label in ((0, 'A'), (1, 'B')):
         log = (work / ('client-%d.log' % client)).read_text()
         check('%s pressed C on its turn' % label, 'pressing C on my turn' in log, log)

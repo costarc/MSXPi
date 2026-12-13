@@ -254,6 +254,7 @@ class ChatIRC(IRC):
         elif cmd in ('PRIVMSG', 'NOTICE'):
             text = tail[1:] if tail.startswith(':') else tail
             if text.startswith('PCH1 '): return        # PChess game traffic
+            if text.startswith('PKR1 '): return        # PPOKER lobby announcements
             if text.startswith('MSXG1 '):               # game invitations (msxpi_games)
                 if not rest.startswith('#'): self.invites.on_message(sender, text)
                 return

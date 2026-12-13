@@ -72,6 +72,12 @@ class Chat(unittest.TestCase):
         self.assertTrue(wait(lambda:any('bob: hi' in r[2] for r in self.get(0,0))))
         self.assertFalse(any('PCH1' in r[2] for r in self.get(0,0)))
 
+    def test_poker_lobby_traffic_hidden(self):
+        self.server.clients['alice'].send(':bob!t@h PRIVMSG #msxpi :PKR1 TABLE club1 irc 7/9 1500 20')
+        self.server.clients['alice'].send(':bob!t@h PRIVMSG #msxpi :hi')
+        self.assertTrue(wait(lambda:any('bob: hi' in r[2] for r in self.get(0,0))))
+        self.assertFalse(any('PKR1' in r[2] for r in self.get(0,0)))
+
     def test_rooms_and_users(self):
         handle_command('say /join #second')
         self.assertTrue(wait(lambda:self.chat.rooms[1].joined))

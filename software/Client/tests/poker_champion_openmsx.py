@@ -27,8 +27,8 @@ import time
 from pathlib import Path
 
 import poker_table_openmsx as table
-from poker_table_openmsx import (ANN, BOB, STATUS_X, STATUS_Y, seat_of, seat_text,
-                                 text_at)
+from poker_table_openmsx import (ANN, BOB, STATUS_X, STATUS_Y, best_text, seat_of,
+                                 seat_text, text_at)
 
 PORTS = (5075, 5076)
 RELAY_PORT = 5092
@@ -291,17 +291,19 @@ def main(argv=None):
         drawn = text_at(final, STATUS_X, STATUS_Y) if final else ''
         check('%s drew the end: status names %s' % (label, winner), winner in drawn and
               'WIN' in drawn, drawn)
-        panel = text_at(final, 194, 68, 6) if final else ''
+        panel = best_text(final, 0, 9, 36) if final else ''
         check('%s drew OVER in the panel' % label, 'OVER' in panel, panel)
-        lost = seat_text(final, seats[loser]) if final else ''
+        mine = seats[ANN] + 1 if client == 0 else seats[BOB] + 1
+        lost = seat_text(final, seats[loser], mine) if final else ''
         check("%s drew the loser's seat as OUT" % label, loser in lost and 'OUT' in lost, lost)
-        won = seat_text(final, seats[winner]) if final else ''
+        won = seat_text(final, seats[winner], mine) if final else ''
         print('  %s seats: %s | %s' % (label, won, lost))
-        # "<seat> <NICK>" / "<stack> WIN"; the font draws 0 and O alike.
+        # "<seat> <NICK>" / "WIN"; the oval pod holds seven characters, so the
+        # stack makes room for WIN rather than following it.
         name, _, line2 = won.partition(' / ')
         check("%s drew the champion's seat as WIN" % label,
               name.startswith(str(seats[winner] + 1)) and name.endswith(winner) and
-              line2.replace('O', '0') == '%d WIN' % stacks[winner], won)
+              line2.strip() == 'WIN', won)
         log = (work / ('client-%d.log' % client)).read_text()
         check('%s pressed A on its turn' % label, 'pressing A on my turn' in log, log)
     print('  went all in for an MSX that did not answer: %s' % driver.acted_for)

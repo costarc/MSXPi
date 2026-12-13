@@ -544,7 +544,7 @@ class IRC:
                         # Our old connection is still on the server: try again later.
                         if self.reconnecting: raise ConnectionError('Lobby nickname in use')
                         raise ValueError('Lobby nickname in use')
-                    if len(parts)==4 and parts[1]=='PRIVMSG' and parts[3].startswith(':PCH1 '):
+                    if len(parts)==4 and parts[1]=='PRIVMSG' and (parts[3].startswith(':PCH1 ') or parts[3].startswith(':PKR1 ')):
                         item=(parts[0][1:].split('!',1)[0],parts[2],parts[3][1:])
                         if os.environ.get('PCHESS_IRC_TRACE')=='1':
                             print('PCHESS IRC RX '+' '.join(item),flush=True)

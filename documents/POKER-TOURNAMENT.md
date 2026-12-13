@@ -23,8 +23,11 @@ host Pi instead of in every MSX.
 | `software/Client/src/ppoker.c` | MSX client (PChess-derived UI, SCREEN 5, Fusion-C) |
 | `software/Server/Python/src/msxpi_poker.py` | tournament rules, packet snapshot, HTTP relay |
 | `software/Server/Python/src/msxpi_cmd_web.py` | `poker` MSXPi command |
+| `software/Server/Python/src/msxpi_poker_irc.py` | PKR1 IRC lobby: table announcements and chat in `#msxpi` |
 | `software/Server/Python/tests/test_poker.py` | rules, packet, join/drop and relay tests |
+| `software/Server/Python/tests/test_poker_lobby.py` | PKR1 parsing, table TTL, SEEK rate, chat routing |
 | `software/Client/tests/poker_table_openmsx.py` | two emulated MSXPis: host, relay bots, ninth-seat late join, drawn table |
+| `software/Client/tests/poker_lobby_openmsx.py` | emulated MSXPi: lobby table, lobby chat with a scripted IRC host |
 | `software/tools/make_poker_cards.py` | regenerates the card tiles from the vector deck |
 
 ## Running a table
@@ -91,6 +94,40 @@ client reports the text in its status line). `say` may pass its text as
 a day, so a table survives a client that forgets its room. Any error inside the
 handler is returned as an error packet rather than a broken connection, so an
 MSX never hangs on a poll.
+
+## IRC lobby (PKR1)
+
+`poker lobby` is the server's own IRC connection to `#msxpi`; it is never
+forwarded to a relay. The wire format is the X68000 client's, so a PC, an
+X68000 and an MSXPi read the same channel:
+
+```text
+PKR1 SEEK
+PKR1 TABLE <room> <routes> <free>/<seats> <stack> <bb>
+```
+
+`routes` is a comma list: `tcp=<ip>:<port>` for the X68000 game,
+`ppoker=http://<ip>:<port>` for PPOKER and `irc` for private-message play.
+PPOKER only lists the announcements; the table is still joined with
+`poker join ROOM`, so the routes are not used. SEEK is a user action and is
+allowed once a minute, like the X68000's key. A table is kept for 10 minutes
+after its last announcement, because the host announces when it opens, when
+the seat count changes and on a SEEK, never on a timer.
+
+A channel line that starts `PKR1` is lobby traffic, never chat: the IRC reader
+sends it to the lobby, the chat window filters it, and a chat line that would
+start with `PKR1` goes out with a leading space.
+
+The MSX commands are `poker lobby` (list and poll), `poker lobby seek`,
+`poker lobby say TEXT`, `poker lobby chat` (up to five unread rows) and
+`poker lobby close`. The reply is the usual 256-byte packet with byte 5 `L`:
+up to four 42-character table rows at `8+i*44`, the status line at 208, the
+row count at 240 and the unread chat count at 241. Four rows stop before 208;
+a chat packet can carry five because it has no status line.
+
+In PPOKER, `L` on the title opens the lobby. `S` sends a SEEK, `TAB` opens the
+lobby chat (it needs no seat) and `ESC` closes the window. The lobby polls
+once a second, so a new announcement or a chat line appears by itself.
 
 ## The packet: one fixed 256-byte reply
 
@@ -175,7 +212,7 @@ wins, and every client's status line says so.
 ## Tests
 
 ```text
-cd software/Server/Python && python -m unittest tests.test_poker
+cd software/Server/Python && python -m unittest tests.test_poker tests.test_poker_lobby
 ```
 
 Covering the evaluator, blinds and the button, minimum raises and short
@@ -197,6 +234,20 @@ on both clients. Frames are rendered to a folder of their own under
 `work/ppoker-art/` (or `--art DIR`), printed at the end. `--ports A,B` and
 `--relay-port N` (or `POKER_TEST_PORTS` / `POKER_TEST_RELAY_PORT`) move it off
 the default ports 5071,5072 and 5090, so two runs can share one PC.
+
+The lobby scene needs an openMSX MSXPi extension with the 1.6.1 BIOS
+(`msxpibios.rom`, 32 KB): the older 1.2 ROM has no MSX-DOS and the boot falls
+back to BASIC. `MSXPI_TEST_PORT` moves it off port 5046:
+
+```text
+cd software/Client/tests && MSXPI_TEST_PORT=5156 python poker_lobby_openmsx.py
+```
+
+It boots one MSXPi, opens the lobby with `L`, and checks the table a scripted
+IRC host announces with `PKR1 TABLE`. It then opens the lobby chat with `TAB`,
+types `hi host`, checks that the host reads `MSXONE: HI HOST` on `#msxpi`, and
+that the answer `HOST: WELCOME MSX` appears on the MSX. No `PKR1` line may
+reach a chat window.
 
 ```text
 cd software/Client/tests && python poker_champion_openmsx.py
